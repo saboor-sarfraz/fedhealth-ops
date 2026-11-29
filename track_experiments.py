@@ -1,6 +1,8 @@
 """Log the baseline, local, and federated evaluation results to MLflow."""
 
 import csv
+import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 import mlflow
 from mlflow.tracking import MlflowClient
 
+from model_promotion import evaluate_promotion
 from hospital_clients.server import NUM_HOSPITALS, NUM_ROUNDS
 from hospital_clients.training import (
     DEFAULT_BATCH_SIZE,
@@ -25,8 +28,18 @@ EXPERIMENT_NAME = "FedHealth-Ops"
 REGISTERED_MODEL_NAME = "fedhealth-ecg-anomaly-detector"
 CHAMPION_ALIAS = "champion"
 EVALUATION_DIR = ROOT_DIR / "outputs" / "evaluation"
+PROMOTION_STATUS_PATH = ROOT_DIR / "outputs" / "deployment" / "promotion.json"
 DATA_DIR = ROOT_DIR / "data"
 MD5_PATTERN = re.compile(r"^\s*-?\s*md5:\s*(\S+)\s*$", re.MULTILINE)
+AGGREGATION_STRATEGY = os.environ.get(
+    "AGGREGATION_STRATEGY",
+    "FedAvg",
+).strip()
+POISONED_HOSPITAL_ID = os.environ.get(
+    "POISONED_HOSPITAL_ID",
+    "",
+).strip().upper()
+PROMOTION_MIN_ROC_AUC = float(os.environ.get("PROMOTION_MIN_ROC_AUC", "0.75"))
 METRIC_COLUMNS = {
     "Accuracy": "accuracy",
     "Precision": "precision",
@@ -65,8 +78,14 @@ RUN_CONFIGS = {
         },
     },
     "Federated global": {
-        "run_name": "Federated-Global-Autoencoder",
-        "model_type": "Federated convolutional autoencoder aggregated with FedAvg",
+        "run_name": (
+            f"Federated-Global-Autoencoder-{AGGREGATION_STRATEGY}"
+            + (f"-poisoned-{POISONED_HOSPITAL_ID}" if POISONED_HOSPITAL_ID else "")
+        ),
+        "model_type": (
+            "Federated convolutional autoencoder aggregated with "
+            f"{AGGREGATION_STRATEGY}"
+        ),
         "score_name": "reconstruction errors",
         "checkpoint": (
             ROOT_DIR / "outputs" / "federated_global_autoencoder.pth"
@@ -80,7 +99,8 @@ RUN_CONFIGS = {
             "seed": SEED,
             "num_rounds": NUM_ROUNDS,
             "num_hospitals": NUM_HOSPITALS,
-            "aggregation": "FedAvg",
+            "aggregation": AGGREGATION_STRATEGY,
+            "poison_strength": float(os.environ.get("POISON_STRENGTH", "10")),
         },
     },
 }
@@ -166,6 +186,40 @@ def get_or_create_experiment_id(client: MlflowClient) -> str:
     )
 
 
+def write_promotion_status(status: dict[str, object]) -> None:
+    """Atomically publish the current run's promotion decision."""
+    PROMOTION_STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = PROMOTION_STATUS_PATH.with_suffix(".json.tmp")
+    temporary_path.write_text(
+        json.dumps(status, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary_path.replace(PROMOTION_STATUS_PATH)
+
+
+def current_federated_champion_auc(client: MlflowClient) -> float | None:
+    """Return the alias metric only when it points to a federated autoencoder."""
+    registered_models = client.search_registered_models(
+        filter_string=f"name = '{REGISTERED_MODEL_NAME}'"
+    )
+    if not registered_models:
+        return None
+
+    champion_version = registered_models[0].aliases.get(CHAMPION_ALIAS)
+    if champion_version is None:
+        return None
+
+    version = client.get_model_version(
+        REGISTERED_MODEL_NAME,
+        champion_version,
+    )
+    run = client.get_run(version.run_id)
+    model_type = run.data.params.get("model_type", "")
+    if not model_type.startswith("Federated"):
+        return None
+    return run.data.metrics.get("ROC-AUC")
+
+
 def verify_run(
     client: MlflowClient,
     run_id: str,
@@ -193,6 +247,16 @@ def verify_run(
 
 
 def main() -> None:
+    if AGGREGATION_STRATEGY not in {"FedAvg", "TrimmedMean"}:
+        raise ValueError("AGGREGATION_STRATEGY must be FedAvg or TrimmedMean")
+    if not 0.0 <= PROMOTION_MIN_ROC_AUC <= 1.0:
+        raise ValueError("PROMOTION_MIN_ROC_AUC must be between 0 and 1")
+    if POISONED_HOSPITAL_ID not in {"", "A", "B", "C"}:
+        raise ValueError(
+            "POISONED_HOSPITAL_ID must be empty or one of A, B, or C"
+        )
+
+    write_promotion_status({"status": "pending"})
     evaluation_rows = load_evaluation_rows()
     report_path = require_artifact(EVALUATION_DIR / "evaluation_report.txt")
     test_version = read_dataset_version("global_test")
@@ -228,6 +292,11 @@ def main() -> None:
             "dataset_version_test": test_version,
             "dataset_version_calibration": calibration_version,
         }
+        if model_label == "Federated global":
+            params["poisoned_hospital_id"] = (
+                POISONED_HOSPITAL_ID or "none"
+            )
+            params["promotion_min_roc_auc"] = PROMOTION_MIN_ROC_AUC
         for hospital in training_hospitals:
             params[f"dataset_version_hospital_{hospital}"] = read_dataset_version(
                 f"hospital_{hospital}"
@@ -247,6 +316,12 @@ def main() -> None:
             run_name=config["run_name"],
         ) as run:
             mlflow.set_tag("git_commit", git_commit)
+            if model_label == "Federated global":
+                mlflow.set_tag("aggregation", AGGREGATION_STRATEGY)
+                mlflow.set_tag(
+                    "poisoned_hospital_id",
+                    POISONED_HOSPITAL_ID or "none",
+                )
             mlflow.log_params(params)
             for metric_name, metric_value in metrics.items():
                 mlflow.log_metric(metric_name, metric_value)
@@ -269,29 +344,58 @@ def main() -> None:
         verify_run(client, run_id, experiment_id, expected_artifacts)
         print(f"Verified run: {run_name} ({run_id})")
 
-    best_name, best_run_id, best_auc, _ = max(logged_runs, key=lambda run: run[2])
-    if not client.search_registered_models(
-        filter_string=f"name = '{REGISTERED_MODEL_NAME}'"
-    ):
-        client.create_registered_model(REGISTERED_MODEL_NAME)
-    # The checkpoint is a plain file artifact, not an MLflow model flavor, so
-    # mlflow.register_model (which requires a logged model) cannot be used.
-    model_version = client.create_model_version(
-        REGISTERED_MODEL_NAME,
-        f"runs:/{best_run_id}/model",
-        run_id=best_run_id,
+    federated_run = next(
+        run
+        for run in logged_runs
+        if run[0] == RUN_CONFIGS["Federated global"]["run_name"]
     )
-    client.set_registered_model_alias(
-        REGISTERED_MODEL_NAME,
-        CHAMPION_ALIAS,
-        model_version.version,
+    candidate_name, candidate_run_id, candidate_auc, _ = federated_run
+    current_auc = current_federated_champion_auc(client)
+    decision = evaluate_promotion(
+        candidate_auc,
+        PROMOTION_MIN_ROC_AUC,
+        current_auc,
     )
-    print(
-        f"Registered model: {REGISTERED_MODEL_NAME} "
-        f"version {model_version.version} "
-        f"(alias '{CHAMPION_ALIAS}') from run {best_name} "
-        f"({best_run_id}, ROC-AUC={best_auc:.4f})"
-    )
+
+    promotion_status: dict[str, object] = {
+        "status": "promoted" if decision.approved else "rejected",
+        "reason": decision.reason,
+        "candidate_run_id": candidate_run_id,
+        "candidate_run_name": candidate_name,
+        "candidate_roc_auc": candidate_auc,
+        "minimum_roc_auc": PROMOTION_MIN_ROC_AUC,
+        "current_federated_roc_auc": current_auc,
+        "aggregation": AGGREGATION_STRATEGY,
+        "poisoned_hospital_id": POISONED_HOSPITAL_ID or None,
+        "threshold": float(evaluation_rows["Federated global"]["threshold"]),
+        "checkpoint": "federated_global_autoencoder.pth",
+    }
+
+    if decision.approved:
+        registered_models = client.search_registered_models(
+            filter_string=f"name = '{REGISTERED_MODEL_NAME}'"
+        )
+        if not registered_models:
+            client.create_registered_model(REGISTERED_MODEL_NAME)
+        model_version = client.create_model_version(
+            REGISTERED_MODEL_NAME,
+            f"runs:/{candidate_run_id}/model",
+            run_id=candidate_run_id,
+        )
+        client.set_registered_model_alias(
+            REGISTERED_MODEL_NAME,
+            CHAMPION_ALIAS,
+            model_version.version,
+        )
+        promotion_status["model_version"] = model_version.version
+        print(
+            f"Promoted federated model version {model_version.version} "
+            f"to alias '{CHAMPION_ALIAS}' "
+            f"(ROC-AUC={candidate_auc:.4f})"
+        )
+    else:
+        print(f"Promotion rejected: {decision.reason}")
+    write_promotion_status(promotion_status)
 
     ui_command = (
         f"mlflow ui --backend-store-uri {TRACKING_URI} "

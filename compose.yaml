@@ -7,6 +7,9 @@ services:
     command: ["python", "-m", "hospital_clients.server"]
     environment:
       SERVER_BIND_ADDRESS: "0.0.0.0:8080"
+      AGGREGATION_STRATEGY:
+      POISONED_HOSPITAL_ID:
+      POISON_STRENGTH:
     volumes:
       - type: bind
         source: ./outputs
@@ -48,12 +51,8 @@ services:
       - "8000:8000"
     volumes:
       - type: bind
-        source: ./outputs/federated_global_autoencoder.pth
-        target: /app/outputs/federated_global_autoencoder.pth
-        read_only: true
-      - type: bind
-        source: ./outputs/evaluation/model_comparison_metrics.csv
-        target: /app/outputs/evaluation/model_comparison_metrics.csv
+        source: ./outputs/deployment
+        target: /app/outputs/deployment
         read_only: true
     networks:
       - fedhealth-net
@@ -124,6 +123,10 @@ services:
       AWS_SECRET_ACCESS_KEY:
       SKIP_DVC_PULL:
       RETRAIN:
+      AGGREGATION_STRATEGY:
+      POISONED_HOSPITAL_ID:
+      POISON_STRENGTH:
+      PROMOTION_MIN_ROC_AUC:
       # The bind-mounted project is owned by the host user, not container root.
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory

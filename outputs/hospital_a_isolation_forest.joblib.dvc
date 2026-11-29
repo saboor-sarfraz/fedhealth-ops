@@ -1,5 +1,5 @@
 outs:
-- md5: 070f3555d5c91d18677908362578308c
-  size: 2543229
+- md5: cb96bf933b422ee8320cdb5232f124a5
+  size: 2542429
   hash: md5
   path: hospital_a_isolation_forest.joblib

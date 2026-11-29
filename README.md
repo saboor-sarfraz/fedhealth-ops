@@ -14,7 +14,8 @@ validated, tracked and reproducible.
 - **Data:** MIT-BIH Arrhythmia Database, 200-sample beats around each R-peak.
 - **Primary model:** 1D convolutional autoencoder (PyTorch), trained on normal
   beats only; a high reconstruction error flags an anomaly.
-- **Federated training:** Flower FedAvg, 3 hospital clients, 5 rounds.
+- **Federated training:** Flower FedAvg or coordinate-wise trimmed mean, 3
+  hospital clients, 5 rounds.
 - **Classical baseline:** Isolation Forest (scikit-learn).
 
 ## Pipeline
@@ -24,9 +25,10 @@ flowchart LR
     A[dvc pull<br/>DagsHub] --> B[data_validation.py<br/>schema + quality + leakage]
     B --> C[train_baseline.py<br/>Isolation Forest]
     C --> D[train_local.py<br/>local autoencoder]
-    D --> E[run_federated.py<br/>Flower FedAvg]
+    D --> E[run_federated.py<br/>Flower aggregation]
     E --> F[evaluate_models.py<br/>global test set]
-    F --> G[track_experiments.py<br/>MLflow runs + registry]
+    F --> G[track_experiments.py<br/>MLflow + promotion gate]
+    G --> H[deploy_model.py<br/>approved checkpoint]
 ```
 
 ## 1. Versioned data and validation
@@ -76,16 +78,26 @@ PASS global_test.npz: x=(49690, 200) anomalies=13259
 - **Metrics:** accuracy, precision, recall, F1-score, ROC-AUC.
 - **Artifacts:** model file, confusion matrix, evaluation report.
 
-The run with the best ROC-AUC is registered as
-`fedhealth-ecg-anomaly-detector` with the alias `champion`.
+All three models are logged. Only the API-compatible federated autoencoder can
+be promoted to `fedhealth-ecg-anomaly-detector` with the alias `champion`: it
+must meet `PROMOTION_MIN_ROC_AUC` (default `0.75`) and outperform the current
+federated champion. A failed gate leaves the alias and deployed model
+unchanged. `deploy_model.py` materializes the approved MLflow checkpoint and
+its matching threshold for API serving.
+
+The server supports FedAvg and a coordinate-wise median strategy (the
+one-trimmed-mean equivalent for three clients). Set
+`POISONED_HOSPITAL_ID=A`, `B`, or `C` to apply a deterministic sign-flip
+update attack to that client's model update; leave it unset for normal
+training. The selected strategy and poisoned client are recorded in MLflow.
 
 ### Results (49,690 test beats from unseen patients)
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 | --- | --- | --- | --- | --- | --- |
 | Isolation Forest baseline | 0.590 | 0.380 | 0.851 | 0.525 | **0.790** |
-| Local-only autoencoder (Hospital A) | 0.651 | 0.428 | 0.909 | **0.582** | 0.713 |
-| Federated autoencoder (FedAvg) | 0.672 | 0.393 | 0.422 | 0.407 | 0.698 |
+| Local-only autoencoder (Hospital A) | 0.662 | 0.434 | 0.867 | **0.578** | 0.741 |
+| Federated autoencoder (FedAvg) | 0.734 | 0.502 | 0.623 | 0.556 | 0.772 |
 
 Exported logs: [`docs/mlflow/mlflow_runs_export.csv`](docs/mlflow/mlflow_runs_export.csv),
 [`docs/mlflow/registered_model.json`](docs/mlflow/registered_model.json).
@@ -111,31 +123,55 @@ Exported logs: [`docs/mlflow/mlflow_runs_export.csv`](docs/mlflow/mlflow_runs_ex
 ## 4. Reproduce with one command
 
 Set up DagsHub credentials first (see [`DAGSHUB_SETUP.md`](DAGSHUB_SETUP.md)).
-Put your token in an untracked `.env` file in the project root:
+Put your token in the ignored, untracked `.env` file in the project root:
 
 ```bash
 AWS_ACCESS_KEY_ID=<your-dagshub-token>
 AWS_SECRET_ACCESS_KEY=<your-dagshub-token>
 ```
 
-Then run either:
+For a local run:
 
 ```bash
 pip install -r requirements.txt
 bash reproduce.sh
 ```
 
-or with Docker:
+For Docker:
 
 ```bash
 docker compose --profile pipeline run --rm pipeline
 ```
 
 [`reproduce.sh`](reproduce.sh) pulls the data and checkpoints, validates the
-data, fits the baseline, evaluates all three models, and logs and registers
-them in MLflow. The metrics match the table above exactly (about 1 minute).
-Set `RETRAIN=1` to also retrain both autoencoders with fixed seeds (about 50
-minutes on CPU).
+data, fits the baseline, evaluates all three models, logs them in MLflow,
+applies the promotion gate, and materializes an approved deployment
+checkpoint. Set `RETRAIN=1` to also retrain both autoencoders with fixed seeds
+(about 50 minutes on CPU).
+
+For a reproducible poisoned-client comparison, run the pipeline twice with
+the same poisoned hospital, once per strategy. For example, in PowerShell:
+
+```powershell
+$env:RETRAIN = "1"
+$env:POISONED_HOSPITAL_ID = "C"
+$env:AGGREGATION_STRATEGY = "FedAvg"
+& "C:\Program Files\Git\bin\bash.exe" reproduce.sh
+
+$env:AGGREGATION_STRATEGY = "TrimmedMean"
+& "C:\Program Files\Git\bin\bash.exe" reproduce.sh
+```
+
+Compare the two federated runs in MLflow by `ROC-AUC`, `F1-score`, and the
+`aggregation` / `poisoned_hospital_id` tags. MLflow retains each run's metrics
+and artifacts even though the evaluation CSV is replaced by each run.
+
+Run the Docker pipeline and automatically restart the API only when a model
+passes the promotion gate:
+
+```powershell
+.\deploy.ps1
+```
 
 View the runs afterwards:
 

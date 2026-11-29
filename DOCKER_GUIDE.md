@@ -57,14 +57,14 @@ hospitals and their training sample counts. Every round should show
 `outputs/federated_global_autoencoder.pth` on the host after all five rounds
 successfully aggregate.
 
-## Reproduce the full pipeline
+## Reproduce, promote, and deploy
 
-One command pulls the DVC data and model checkpoints, validates the data, fits
-the Isolation Forest baseline, evaluates all three models, and logs and
-registers the results in MLflow. The steps are in `reproduce.sh`. By default
-it evaluates the DVC-tracked autoencoder checkpoints, so the metrics match the
-registered ones exactly (about 1 minute). Set `RETRAIN=1` to also retrain the
-local-only and federated autoencoders (seeded, about 50 minutes on CPU).
+`reproduce.sh` pulls the DVC data and checkpoints, validates the data, fits
+the Isolation Forest baseline, evaluates all three models, logs them to
+MLflow, applies a promotion gate, and materializes the approved federated
+checkpoint for the API. By default it evaluates the DVC-tracked autoencoder
+checkpoints. Set `RETRAIN=1` to also retrain the local-only and federated
+autoencoders (seeded, about 50 minutes on CPU).
 
 Credentials: put your DagsHub token in an untracked `.env` file in the project
 root (`reproduce.sh` loads it), or export it as both variables (see
@@ -75,6 +75,17 @@ export AWS_ACCESS_KEY_ID="<your-dagshub-token>"
 export AWS_SECRET_ACCESS_KEY="<your-dagshub-token>"
 docker compose --profile pipeline run --rm pipeline
 ```
+
+On Windows, run `.\deploy.ps1` to execute the pipeline and restart the API
+only when the federated candidate passes the promotion gate.
+
+The gate requires ROC-AUC at or above `PROMOTION_MIN_ROC_AUC` (default `0.75`)
+and improvement over the existing federated champion. The strategy supports
+`AGGREGATION_STRATEGY=FedAvg` or `TrimmedMean`. To simulate a poisoned client
+update, set `POISONED_HOSPITAL_ID=A`, `B`, or `C` and optionally
+`POISON_STRENGTH` (default `10`). With three clients, `TrimmedMean` uses the
+coordinate-wise median, which tolerates one extreme update per coordinate.
+The selected strategy and poisoned client are recorded in MLflow.
 
 Without Docker (Python environment from `requirements.txt` active):
 
@@ -89,9 +100,10 @@ before `docker compose ... run`. Without credentials and without
 `DAGSHUB_SETUP.md`.
 
 The `pipeline` service bind-mounts the whole project directory to `/app`, so
-the results land on the host: `data/`, `outputs/` (models and
-`outputs/evaluation/`), `mlflow.db` and `mlruns/`. The service is in the
-`pipeline` profile, so plain `docker compose up` does not start it. On Linux,
+the results land on the host: `data/`, `outputs/` (models,
+`outputs/evaluation/` and `outputs/deployment/`), `mlflow.db` and `mlruns/`.
+The service is in the `pipeline` profile, so plain `docker compose up` does not
+start it. On Linux,
 files written by the container are owned by root.
 
 ## Stop and clean up

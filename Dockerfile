@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir --timeout 120 --retries 5 -r requirements.txt
 COPY models/ ./models/
 COPY hospital_clients/ ./hospital_clients/
 COPY api/ ./api/
+COPY data_validation.py ./
 
 RUN mkdir -p /app/data /app/outputs
 

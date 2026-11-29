@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from flwr.client import NumPyClient, start_client
 
+from hospital_clients.aggregation import poison_model_update
 from models.autoencoder import ECGAutoencoder
 from hospital_clients.training import (
     DEFAULT_BATCH_SIZE,
@@ -69,12 +70,28 @@ class HospitalClient(NumPyClient):
             value.detach().cpu().numpy()
             for value in model.state_dict().values()
         ]
+        poisoned_hospital_id = str(
+            config.get("poisoned_hospital_id", "")
+        ).upper()
+        is_poisoned = self.hospital_id == poisoned_hospital_id
+        if is_poisoned:
+            updated_parameters = poison_model_update(
+                parameters,
+                updated_parameters,
+                float(config.get("poison_strength", 10.0)),
+            )
+            print(
+                f"[Hospital {self.hospital_id}] Applying configured "
+                "sign-flip update poisoning experiment.",
+                flush=True,
+            )
         return (
             updated_parameters,
             len(self.x_train),
             {
                 "hospital_id": self.hospital_id,
                 "val_loss": metrics.best_val_loss,
+                "poisoned_update": int(is_poisoned),
             },
         )
 

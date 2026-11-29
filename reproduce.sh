@@ -24,7 +24,7 @@ fi
 
 PYTHON="${PYTHON:-python}"
 
-echo "=== [1/7] Pull DVC-tracked data ==="
+echo "=== [1/8] Pull DVC-tracked data ==="
 if [[ "${SKIP_DVC_PULL:-0}" == "1" ]]; then
     echo "SKIP_DVC_PULL=1: skipping dvc pull, using the existing data/ directory."
 else
@@ -40,26 +40,33 @@ else
     fi
 fi
 
-echo "=== [2/7] Validate data (schema, quality, patient leakage) ==="
+echo "=== [2/8] Validate data (schema, quality, patient leakage) ==="
 "$PYTHON" data_validation.py
 
-echo "=== [3/7] Train Isolation Forest baseline (Hospital A) ==="
+echo "=== [3/8] Train Isolation Forest baseline (Hospital A) ==="
 "$PYTHON" train_baseline.py
 
 if [[ "${RETRAIN:-0}" == "1" ]]; then
-    echo "=== [4/7] Train local-only autoencoder (Hospital A) ==="
+    echo "=== [4/8] Train local-only autoencoder (Hospital A) ==="
     "$PYTHON" train_local.py
 
-    echo "=== [5/7] Train federated autoencoder (Flower, 3 hospitals) ==="
+    echo "=== [5/8] Train federated autoencoder (Flower, 3 hospitals) ==="
     "$PYTHON" run_federated.py
 else
-    echo "=== [4-5/7] Using DVC-tracked autoencoder checkpoints (set RETRAIN=1 to retrain) ==="
+    if [[ "${AGGREGATION_STRATEGY:-FedAvg}" != "FedAvg" || -n "${POISONED_HOSPITAL_ID:-}" ]]; then
+        echo "ERROR: Non-default aggregation and poisoned-client runs require RETRAIN=1." >&2
+        exit 1
+    fi
+    echo "=== [4-5/8] Using DVC-tracked autoencoder checkpoints (set RETRAIN=1 to retrain) ==="
 fi
 
-echo "=== [6/7] Evaluate all models on the global test set ==="
+echo "=== [6/8] Evaluate all models on the global test set ==="
 "$PYTHON" evaluate_models.py
 
-echo "=== [7/7] Log runs and register the top model in MLflow ==="
+echo "=== [7/8] Log runs and apply the promotion gate in MLflow ==="
 "$PYTHON" track_experiments.py
+
+echo "=== [8/8] Deploy an approved federated model artifact ==="
+"$PYTHON" deploy_model.py
 
 echo "=== Done. Metrics: outputs/evaluation/model_comparison_metrics.csv; MLflow: mlflow.db + mlruns/ ==="

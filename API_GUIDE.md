@@ -1,10 +1,10 @@
 # ECG Inference API Guide
 
-The API serves the existing federated global autoencoder on CPU. It loads the
-checkpoint from `outputs/federated_global_autoencoder.pth` and reads the
-federated model's threshold from the `Federated global` row in
-`outputs/evaluation/model_comparison_metrics.csv`. It does not retrain the
-model.
+The API serves the currently promoted federated autoencoder on CPU. It loads
+the checkpoint and its matching calibrated threshold from
+`outputs/deployment/`. Run the pipeline first; a candidate must pass the MLflow
+promotion gate before it becomes deployable. Rejected candidates leave the
+previously deployed model untouched.
 
 The prediction input should follow the same 200-sample preprocessing used for
 training. The API converts samples to `float32` and adds the model's channel
@@ -25,15 +25,15 @@ interactive Swagger UI is at `http://127.0.0.1:8000/docs`.
 
 ## Start with Docker Compose
 
-Build the shared image and start only the API service:
+Run the pipeline and deploy an approved model with the PowerShell helper:
 
 ```powershell
-docker compose up --build -d api
+.\deploy.ps1
 ```
 
-The service is available at `http://localhost:8000`. Compose mounts the
-federated checkpoint and evaluation metrics read-only. View logs and stop the
-API service with:
+The helper starts/restarts the API only after a candidate is promoted. The
+service is available at `http://localhost:8000`. View logs and stop the API
+service with:
 
 ```powershell
 docker compose logs -f api

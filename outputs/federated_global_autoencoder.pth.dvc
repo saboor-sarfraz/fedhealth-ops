@@ -1,5 +1,5 @@
 outs:
-- md5: bbce5972795756597d2bf55db30897ad
+- md5: 0e199d4c22286433f438022b13a5421b
   size: 88441
   hash: md5
   path: federated_global_autoencoder.pth
