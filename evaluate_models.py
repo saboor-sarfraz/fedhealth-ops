@@ -2,16 +2,17 @@
 autoencoders on the held-out test set."""
 
 import csv
+import json
 from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
 import joblib
 import matplotlib.pyplot as plt
-import numpy as np
 import torch
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import (
@@ -25,6 +26,7 @@ from sklearn.metrics import (
 )
 
 from data_validation import validate_test_file
+from drift_detection import build_score_reference
 from hospital_clients.training import (
     DEFAULT_BATCH_SIZE,
     get_reconstruction_errors,
@@ -35,6 +37,7 @@ from models.autoencoder import ECGAutoencoder
 
 ROOT_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = ROOT_DIR / "outputs" / "evaluation"
+SCORE_REFERENCE_PATH = OUTPUT_DIR / "federated_score_reference.json"
 THRESHOLD_PERCENTILE = 95
 BASELINE_LABEL = "Isolation Forest baseline (Hospital A)"
 LOCAL_LABEL = "Local-only (Hospital A)"
@@ -146,6 +149,7 @@ def main() -> None:
     x_test, y_test = validate_test_file(ROOT_DIR / "data" / "global_test.npz")
     results: list[dict[str, float | int | str]] = []
     roc_curves: list[tuple[str, np.ndarray, np.ndarray, float]] = []
+    federated_score_reference: dict[str, object] | None = None
 
     score_functions = build_score_functions(device)
 
@@ -159,6 +163,11 @@ def main() -> None:
     for model_name, score_function in score_functions.items():
         validation_scores = score_function(x_val)
         threshold = float(np.percentile(validation_scores, THRESHOLD_PERCENTILE))
+        if model_name == FEDERATED_LABEL:
+            federated_score_reference = build_score_reference(
+                validation_scores,
+                threshold,
+            )
 
         # Test labels are used only for evaluation, never threshold calibration.
         test_scores = score_function(x_test)
@@ -199,6 +208,13 @@ def main() -> None:
             f"{model_name}: threshold={threshold:.8f}, "
             f"F1={results[-1]['f1_score']:.4f}, ROC-AUC={auc:.4f}"
         )
+
+    if federated_score_reference is None:
+        raise RuntimeError("Federated validation scores were not evaluated")
+    SCORE_REFERENCE_PATH.write_text(
+        json.dumps(federated_score_reference, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     metrics_path = OUTPUT_DIR / "model_comparison_metrics.csv"
     with metrics_path.open("w", newline="", encoding="utf-8") as csv_file:

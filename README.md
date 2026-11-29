@@ -27,8 +27,10 @@ flowchart LR
     C --> D[train_local.py<br/>local autoencoder]
     D --> E[run_federated.py<br/>Flower aggregation]
     E --> F[evaluate_models.py<br/>global test set]
-    F --> G[track_experiments.py<br/>MLflow + promotion gate]
+    F --> G[track_experiments.py<br/>MLflow + score reference]
     G --> H[deploy_model.py<br/>approved checkpoint]
+    H --> I[Prometheus<br/>metrics + drift alert]
+    I --> J[Grafana<br/>operations dashboard]
 ```
 
 ## 1. Versioned data and validation
@@ -77,6 +79,9 @@ PASS global_test.npz: x=(49690, 200) anomalies=13259
 - **Dataset versions:** the DVC md5 of every dataset used, plus the git commit.
 - **Metrics:** accuracy, precision, recall, F1-score, ROC-AUC.
 - **Artifacts:** model file, confusion matrix, evaluation report.
+- **Drift reference:** the deployed model's reconstruction-error distribution
+  from normal Hospital A validation beats. Only bucket proportions are
+  retained; ECG samples are not stored by the monitoring layer.
 
 All three models are logged. Only the API-compatible federated autoencoder can
 be promoted to `fedhealth-ecg-anomaly-detector` with the alias `champion`: it
@@ -166,12 +171,55 @@ Compare the two federated runs in MLflow by `ROC-AUC`, `F1-score`, and the
 `aggregation` / `poisoned_hospital_id` tags. MLflow retains each run's metrics
 and artifacts even though the evaluation CSV is replaced by each run.
 
-Run the Docker pipeline and automatically restart the API only when a model
-passes the promotion gate:
+Run the Docker pipeline and refresh the API after promotion, or after a
+metadata-only drift-reference update:
 
 ```powershell
 .\deploy.ps1
 ```
+
+## 5. Prometheus, Grafana, and drift-triggered retraining
+
+The API exposes request counts, request latency, prediction counts,
+reconstruction-error histograms, model readiness, and score-drift status at
+`/metrics`. Prometheus scrapes those aggregate metrics; no ECG samples or
+patient identifiers are exported.
+
+Start the API and monitoring stack after a model is deployed:
+
+```powershell
+docker compose up --build -d api prometheus grafana
+```
+
+- Grafana dashboard: <http://localhost:3000> (local development default is
+  `admin` / `admin`; change the password at first login).
+- Prometheus: <http://localhost:9090>
+- API metrics: <http://localhost:8000/metrics>
+- Drift status: <http://localhost:8000/drift>
+
+The drift monitor compares a rolling window of 200 reconstruction-error scores
+with the promoted model's normal-validation reference using PSI. It waits for
+100 predictions before evaluating the window and flags PSI at or above `0.2`.
+This is a score-distribution warning, not proof of concept drift; investigate
+the data before retraining.
+
+Run `.\deploy.ps1` once before relying on `/drift` if the currently deployed
+metadata predates this monitoring change. It attaches a validation reference
+to the existing deployed model when needed, without changing its weights.
+
+Run the one-shot retraining check when drift is active:
+
+```powershell
+.\venv\python.exe retrain_on_drift.py
+```
+
+If drift is detected and the 24-hour cooldown has elapsed, it runs the existing
+federated retraining/evaluation pipeline and applies the MLflow promotion gate.
+The API restarts only after a candidate is promoted; a rejected candidate
+leaves the current model in service. Retraining uses the current DVC-versioned
+hospital datasets. Update those datasets first if newer approved training data
+is available. The script can be scheduled with Windows Task Scheduler; it is
+not a background service by default.
 
 View the runs afterwards:
 

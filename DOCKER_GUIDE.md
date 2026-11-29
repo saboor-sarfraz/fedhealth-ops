@@ -106,6 +106,50 @@ The service is in the `pipeline` profile, so plain `docker compose up` does not
 start it. On Linux,
 files written by the container are owned by root.
 
+## Prometheus and Grafana
+
+After a model is deployed, start the API and observability services:
+
+```powershell
+docker compose up --build -d api prometheus grafana
+```
+
+The API exposes aggregate metrics on `/metrics`; Prometheus scrapes the API
+over the private Compose network. Grafana is available at
+`http://localhost:3000` and Prometheus at `http://localhost:9090`. Both
+monitoring UIs bind to localhost. Grafana's local development default is
+`admin` / `admin`; change it on first login.
+
+The provisioned dashboard includes request rate, p95 latency, server errors,
+prediction rate, score PSI, and drift-window size. Prometheus also defines an
+alert for sustained score drift. Metrics contain no raw ECG samples or patient
+identifiers.
+
+After upgrading an existing deployment, run `.\deploy.ps1` once to attach the
+normal-validation score reference to the current model if it is missing. This
+does not replace the weights unless a candidate passes the promotion gate.
+
+## Drift-triggered retraining
+
+The API compares the latest 200 reconstruction-error scores against the
+promoted model's normal-validation reference after at least 100 predictions.
+PSI `>= 0.2` marks the drift signal active; this is a score-distribution
+warning and should be investigated before relying on retraining.
+
+Run the one-shot checker from the host:
+
+```powershell
+.\venv\python.exe retrain_on_drift.py
+```
+
+When drift is active and the 24-hour cooldown has elapsed, it runs the existing
+`RETRAIN=1` pipeline, applies the MLflow promotion gate, and restarts the API
+only on promotion. A rejected candidate leaves the current model running.
+Retraining uses the current DVC-versioned hospital data; refresh those
+datasets before retraining if new approved data is available. The checker can
+be scheduled with Windows Task Scheduler but does not run continuously by
+default.
+
 ## Stop and clean up
 
 Stop and remove the containers and Compose network with:

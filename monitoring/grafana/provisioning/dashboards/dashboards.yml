@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: FedHealth dashboards
+    orgId: 1
+    folder: FedHealth-Ops
+    type: file
+    disableDeletion: true
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

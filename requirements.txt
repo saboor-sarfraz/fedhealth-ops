@@ -10,3 +10,4 @@ mlflow
 dvc[s3]
 fastapi
 uvicorn
+prometheus-client

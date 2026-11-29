@@ -21,6 +21,7 @@ COPY models/ ./models/
 COPY hospital_clients/ ./hospital_clients/
 COPY api/ ./api/
 COPY data_validation.py ./
+COPY drift_detection.py ./
 
 RUN mkdir -p /app/data /app/outputs
 

@@ -28,6 +28,7 @@ EXPERIMENT_NAME = "FedHealth-Ops"
 REGISTERED_MODEL_NAME = "fedhealth-ecg-anomaly-detector"
 CHAMPION_ALIAS = "champion"
 EVALUATION_DIR = ROOT_DIR / "outputs" / "evaluation"
+SCORE_REFERENCE_PATH = EVALUATION_DIR / "federated_score_reference.json"
 PROMOTION_STATUS_PATH = ROOT_DIR / "outputs" / "deployment" / "promotion.json"
 DATA_DIR = ROOT_DIR / "data"
 MD5_PATTERN = re.compile(r"^\s*-?\s*md5:\s*(\S+)\s*$", re.MULTILINE)
@@ -259,6 +260,7 @@ def main() -> None:
     write_promotion_status({"status": "pending"})
     evaluation_rows = load_evaluation_rows()
     report_path = require_artifact(EVALUATION_DIR / "evaluation_report.txt")
+    score_reference_path = require_artifact(SCORE_REFERENCE_PATH)
     test_version = read_dataset_version("global_test")
     calibration_version = read_dataset_version("hospital_A")
     git_commit = read_git_commit()
@@ -306,6 +308,10 @@ def main() -> None:
             f"evaluation/{report_path.name}",
             f"evaluation/{confusion_matrix_path.name}",
         }
+        if model_label == "Federated global":
+            expected_artifacts.add(
+                f"evaluation/{score_reference_path.name}"
+            )
         metrics = {
             mlflow_name: float(row[csv_name])
             for mlflow_name, csv_name in METRIC_COLUMNS.items()
@@ -331,6 +337,11 @@ def main() -> None:
                 str(confusion_matrix_path),
                 artifact_path="evaluation",
             )
+            if model_label == "Federated global":
+                mlflow.log_artifact(
+                    str(score_reference_path),
+                    artifact_path="evaluation",
+                )
             logged_runs.append(
                 (
                     config["run_name"],

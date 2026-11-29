@@ -57,6 +57,47 @@ services:
     networks:
       - fedhealth-net
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - type: bind
+        source: ./monitoring/prometheus.yml
+        target: /etc/prometheus/prometheus.yml
+        read_only: true
+      - type: bind
+        source: ./monitoring/alerts.yml
+        target: /etc/prometheus/alerts.yml
+        read_only: true
+      - prometheus-data:/prometheus
+    depends_on:
+      - api
+    networks:
+      - fedhealth-net
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - type: bind
+        source: ./monitoring/grafana/provisioning
+        target: /etc/grafana/provisioning
+        read_only: true
+      - type: bind
+        source: ./monitoring/grafana/dashboards
+        target: /var/lib/grafana/dashboards
+        read_only: true
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - fedhealth-net
+
   hospital-a:
     image: fedhealth-ops:local
     command: ["python", "-m", "hospital_clients.client"]
@@ -139,3 +180,7 @@ services:
 networks:
   fedhealth-net:
     driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:

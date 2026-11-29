@@ -22,6 +22,9 @@ environment and start Uvicorn:
 
 Check model and threshold loading at `http://127.0.0.1:8000/health`. The
 interactive Swagger UI is at `http://127.0.0.1:8000/docs`.
+Prometheus metrics are available at `/metrics`, and aggregate score-drift
+status is available at `/drift`. The API retains only a bounded window of
+reconstruction-error buckets; it does not persist ECG request samples.
 
 ## Start with Docker Compose
 
@@ -31,7 +34,8 @@ Run the pipeline and deploy an approved model with the PowerShell helper:
 .\deploy.ps1
 ```
 
-The helper starts/restarts the API only after a candidate is promoted. The
+The helper restarts the API after promotion, or after a metadata-only drift
+reference update; rejected candidates do not replace the current model. The
 service is available at `http://localhost:8000`. View logs and stop the API
 service with:
 
@@ -39,6 +43,19 @@ service with:
 docker compose logs -f api
 docker compose stop api
 ```
+
+Run `.\deploy.ps1` once after upgrading this feature if the existing deployment
+predates score-drift metadata. It adds a validation reference to the current
+model when needed and refreshes the API without replacing its weights.
+
+Start the local monitoring stack with:
+
+```powershell
+docker compose up -d prometheus grafana
+```
+
+Grafana is at `http://localhost:3000` and Prometheus is at
+`http://localhost:9090`.
 
 ## Send a prediction request
 
@@ -64,3 +81,12 @@ Invoke-RestMethod -Uri "http://localhost:8000/predict" -Method Post -ContentType
 The response contains a `normal` or `anomalous` prediction, the reconstruction
 error, and the federated threshold. Inputs with other than 200 samples return a
 validation error (HTTP 422).
+
+## Drift-triggered retraining
+
+`GET /drift` reports the score PSI, rolling-window count, and whether drift is
+active. Once drift is active, run `.\venv\python.exe retrain_on_drift.py` from
+the repository root. It runs the existing federated training and MLflow
+promotion pipeline, then restarts the API only if a candidate is promoted.
+The script has a 24-hour cooldown and retrains only on the current DVC-tracked
+hospital datasets. It does not collect or persist request ECG samples.
