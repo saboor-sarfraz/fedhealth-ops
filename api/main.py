@@ -1,6 +1,6 @@
 """FastAPI inference service for the federated global ECG autoencoder."""
 
-import csv
+import json
 import math
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,11 +16,9 @@ from models.autoencoder import ECGAutoencoder
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-CHECKPOINT_PATH = ROOT_DIR / "outputs" / "federated_global_autoencoder.pth"
-EVALUATION_METRICS_PATH = (
-    ROOT_DIR / "outputs" / "evaluation" / "model_comparison_metrics.csv"
-)
-FEDERATED_MODEL_LABEL = "Federated global"
+DEPLOYMENT_DIR = ROOT_DIR / "outputs" / "deployment"
+CHECKPOINT_PATH = DEPLOYMENT_DIR / "federated_global_autoencoder.pth"
+DEPLOYED_METADATA_PATH = DEPLOYMENT_DIR / "deployed_model.json"
 INPUT_SAMPLES = 200
 DEVICE = torch.device("cpu")
 
@@ -41,32 +39,20 @@ class PredictionResponse(BaseModel):
 
 
 def load_federated_threshold() -> float:
-    """Read the federated model's calibrated threshold from evaluation results."""
-    if not EVALUATION_METRICS_PATH.is_file():
+    """Read the calibrated threshold associated with the promoted checkpoint."""
+    if not DEPLOYED_METADATA_PATH.is_file():
         raise FileNotFoundError(
-            f"Evaluation metrics file not found: {EVALUATION_METRICS_PATH}"
+            f"Deployed model metadata not found: {DEPLOYED_METADATA_PATH}"
         )
 
-    with EVALUATION_METRICS_PATH.open(
-        newline="",
-        encoding="utf-8",
-    ) as csv_file:
-        rows = [
-            row
-            for row in csv.DictReader(csv_file)
-            if row.get("model") == FEDERATED_MODEL_LABEL
-        ]
-
-    if len(rows) != 1:
-        raise ValueError(
-            f"Expected exactly one '{FEDERATED_MODEL_LABEL}' row in "
-            f"{EVALUATION_METRICS_PATH}; found {len(rows)}"
-        )
     try:
-        threshold = float(rows[0]["threshold"])
-    except (KeyError, ValueError) as error:
+        metadata = json.loads(DEPLOYED_METADATA_PATH.read_text(encoding="utf-8"))
+        if metadata.get("status") != "deployed":
+            raise ValueError("Deployed model metadata is not marked deployed")
+        threshold = float(metadata["threshold"])
+    except (KeyError, TypeError, ValueError) as error:
         raise ValueError(
-            f"The federated threshold in {EVALUATION_METRICS_PATH} is invalid"
+            f"The deployed model threshold in {DEPLOYED_METADATA_PATH} is invalid"
         ) from error
 
     if not math.isfinite(threshold):

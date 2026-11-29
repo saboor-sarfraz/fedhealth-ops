@@ -1,6 +1,7 @@
 """Flower FedAvg server process for the three hospital clients."""
 
 import os
+import math
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from flwr.server import ServerConfig, start_server
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import FedAvg
 
+from hospital_clients.aggregation import coordinatewise_median
 from models.autoencoder import ECGAutoencoder
 from hospital_clients.training import (
     DEFAULT_EPOCHS,
@@ -28,6 +30,22 @@ SERVER_BIND_ADDRESS = os.environ.get(
     "SERVER_BIND_ADDRESS",
     "127.0.0.1:8080",
 )
+AGGREGATION_STRATEGY = os.environ.get(
+    "AGGREGATION_STRATEGY",
+    "FedAvg",
+).strip()
+POISONED_HOSPITAL_ID = os.environ.get(
+    "POISONED_HOSPITAL_ID",
+    "",
+).strip().upper()
+POISON_STRENGTH = float(os.environ.get("POISON_STRENGTH", "10"))
+
+if AGGREGATION_STRATEGY not in {"FedAvg", "TrimmedMean"}:
+    raise ValueError("AGGREGATION_STRATEGY must be FedAvg or TrimmedMean")
+if POISONED_HOSPITAL_ID not in {"", "A", "B", "C"}:
+    raise ValueError("POISONED_HOSPITAL_ID must be empty or one of A, B, or C")
+if not math.isfinite(POISON_STRENGTH) or POISON_STRENGTH <= 0:
+    raise ValueError("POISON_STRENGTH must be a positive finite number")
 
 
 def aggregate_fit_metrics(
@@ -85,10 +103,12 @@ class ReportingFedAvg(FedAvg):
         for _, fit_res in results:
             hospital_id = str(fit_res.metrics.get("hospital_id", "unknown"))
             val_loss = fit_res.metrics.get("val_loss", float("nan"))
+            poisoned_update = bool(fit_res.metrics.get("poisoned_update", 0))
             print(
                 f"  Hospital {hospital_id}: "
                 f"train_samples={fit_res.num_examples}, "
-                f"local_val_loss={float(val_loss):.6f}",
+                f"local_val_loss={float(val_loss):.6f}, "
+                f"poisoned_update={poisoned_update}",
                 flush=True,
             )
         if participating != HOSPITAL_IDS:
@@ -107,6 +127,14 @@ class ReportingFedAvg(FedAvg):
             results,
             failures,
         )
+        if aggregated is not None and AGGREGATION_STRATEGY == "TrimmedMean":
+            client_parameters = [
+                parameters_to_ndarrays(fit_res.parameters)
+                for _, fit_res in results
+            ]
+            aggregated = ndarrays_to_parameters(
+                coordinatewise_median(client_parameters)
+            )
         if aggregated is not None:
             self.final_parameters = parameters_to_ndarrays(aggregated)
             self.successful_rounds += 1
@@ -130,6 +158,8 @@ def main() -> None:
         on_fit_config_fn=lambda server_round: {
             "local_epochs": DEFAULT_EPOCHS,
             "learning_rate": DEFAULT_LEARNING_RATE,
+            "poisoned_hospital_id": POISONED_HOSPITAL_ID,
+            "poison_strength": POISON_STRENGTH,
         },
         fit_metrics_aggregation_fn=aggregate_fit_metrics,
         evaluate_metrics_aggregation_fn=aggregate_evaluate_metrics,
@@ -138,7 +168,7 @@ def main() -> None:
     strategy.successful_rounds = 0
 
     print(
-        f"Starting Flower FedAvg: {NUM_HOSPITALS} hospitals, "
+        f"Starting Flower {AGGREGATION_STRATEGY}: {NUM_HOSPITALS} hospitals, "
         f"{NUM_ROUNDS} rounds, {DEFAULT_EPOCHS} local epochs per round.",
         flush=True,
     )
