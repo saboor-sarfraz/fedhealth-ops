@@ -23,3 +23,7 @@ mlruns/
 .DS_Store
 mlflow.db
 .env
+!outputs/
+!outputs/deployment/
+!outputs/deployment/federated_global_autoencoder.pth
+!outputs/deployment/deployed_model.json

@@ -4,6 +4,8 @@ import numpy as np
 
 from hospital_clients.aggregation import (
     coordinatewise_median,
+    diagnose_client_updates,
+    krum_select_update,
     poison_model_update,
 )
 from model_promotion import evaluate_promotion
@@ -33,6 +35,39 @@ class RobustAggregationTests(unittest.TestCase):
     def test_median_rejects_too_few_clients(self):
         with self.assertRaises(ValueError):
             coordinatewise_median([[np.array([1.0])], [np.array([2.0])]])
+
+    def test_krum_selects_central_update_and_rejects_unsupported_fault_budget(self):
+        selected, parameters, scores = krum_select_update(
+            [
+                [np.array([0.0], dtype=np.float32)],
+                [np.array([1.0], dtype=np.float32)],
+                [np.array([100.0], dtype=np.float32)],
+            ]
+        )
+
+        self.assertEqual(selected, 0)
+        np.testing.assert_array_equal(parameters[0], np.array([0.0]))
+        self.assertGreater(scores[2], scores[0])
+        with self.assertRaisesRegex(ValueError, "at least 2"):
+            krum_select_update(
+                [[np.array([0.0])], [np.array([1.0])], [np.array([2.0])]],
+                num_malicious_clients=1,
+            )
+
+    def test_update_diagnostics_flag_extreme_client_delta(self):
+        diagnostics = diagnose_client_updates(
+            ["A", "B", "C"],
+            [np.array([0.0], dtype=np.float32)],
+            [
+                [np.array([1.0], dtype=np.float32)],
+                [np.array([1.1], dtype=np.float32)],
+                [np.array([100.0], dtype=np.float32)],
+            ],
+        )
+
+        self.assertFalse(diagnostics[0]["suspected_outlier"])
+        self.assertFalse(diagnostics[1]["suspected_outlier"])
+        self.assertTrue(diagnostics[2]["suspected_outlier"])
 
 
 class PromotionGateTests(unittest.TestCase):

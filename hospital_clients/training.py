@@ -1,5 +1,6 @@
 """Shared data loading, model training, and validation helpers."""
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,6 +68,30 @@ def evaluate_validation_loss(
     return total_loss / len(val_loader.dataset)
 
 
+def fedprox_regularization(
+    model: nn.Module,
+    reference_parameters: Mapping[str, torch.Tensor],
+    proximal_mu: float,
+) -> torch.Tensor:
+    """Return FedProx's quadratic penalty relative to the round's global model."""
+    if not np.isfinite(proximal_mu) or proximal_mu < 0:
+        raise ValueError("proximal_mu must be finite and non-negative")
+
+    named_parameters = dict(model.named_parameters())
+    if set(named_parameters) != set(reference_parameters):
+        raise ValueError("Reference parameters do not match the model")
+    penalty = torch.zeros((), device=next(model.parameters()).device)
+    for name, parameter in named_parameters.items():
+        reference = reference_parameters[name].to(
+            device=parameter.device,
+            dtype=parameter.dtype,
+        )
+        if reference.shape != parameter.shape:
+            raise ValueError(f"Reference parameter {name} has an unexpected shape")
+        penalty = penalty + torch.sum((parameter - reference) ** 2)
+    return (proximal_mu / 2.0) * penalty
+
+
 def train_local_model(
     model: ECGAutoencoder,
     x_train: np.ndarray,
@@ -79,12 +104,15 @@ def train_local_model(
     best_model_path: str | Path | None = None,
     verbose: bool = False,
     seed: int = SEED,
+    proximal_mu: float = 0.0,
 ) -> tuple[ECGAutoencoder, TrainingMetrics]:
     """Train a model locally and restore the weights with lowest validation MSE."""
     if epochs <= 0:
         raise ValueError("epochs must be greater than zero")
     if batch_size <= 0:
         raise ValueError("batch_size must be greater than zero")
+    if not np.isfinite(proximal_mu) or proximal_mu < 0:
+        raise ValueError("proximal_mu must be finite and non-negative")
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -96,6 +124,10 @@ def train_local_model(
         generator=torch.Generator().manual_seed(seed),
     )
     model = model.to(device)
+    reference_parameters = {
+        name: parameter.detach().clone()
+        for name, parameter in model.named_parameters()
+    }
     criterion = nn.MSELoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     best_val_loss = float("inf")
@@ -114,6 +146,12 @@ def train_local_model(
             batch = batch.to(device)
             optimizer.zero_grad()
             loss = criterion(model(batch), batch)
+            if proximal_mu > 0:
+                loss = loss + fedprox_regularization(
+                    model,
+                    reference_parameters,
+                    proximal_mu,
+                )
             loss.backward()
             optimizer.step()
             total_train_loss += loss.item() * batch.size(0)

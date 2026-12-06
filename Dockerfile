@@ -22,7 +22,11 @@ COPY hospital_clients/ ./hospital_clients/
 COPY api/ ./api/
 COPY data_validation.py ./
 COPY drift_detection.py ./
+COPY outputs/deployment/federated_global_autoencoder.pth ./outputs/deployment/
+COPY outputs/deployment/deployed_model.json ./outputs/deployment/
 
 RUN mkdir -p /app/data /app/outputs
 
 EXPOSE 8080 8000
+
+CMD ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8080"]

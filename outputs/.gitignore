@@ -1,4 +1,7 @@
 /hospital_a_autoencoder.pth
 /federated_global_autoencoder.pth
+/centralized_autoencoder.pth
+/federated_client_contributions.json
+/dashboard-runs/
 /hospital_a_isolation_forest.joblib
 /deployment/

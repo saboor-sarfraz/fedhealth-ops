@@ -57,6 +57,34 @@ docker compose up -d prometheus grafana
 Grafana is at `http://localhost:3000` and Prometheus is at
 `http://localhost:9090`.
 
+## Local demo shortcuts
+
+From the repository root, use the PowerShell helper instead of remembering
+individual commands:
+
+```powershell
+.\scripts\demo.ps1 Start
+.\scripts\demo.ps1 Status
+.\scripts\demo.ps1 Traffic -Count 25
+.\scripts\demo.ps1 Drift
+.\scripts\demo.ps1 Dashboard
+.\scripts\demo.ps1 InferenceUI
+.\scripts\demo.ps1 Mlflow
+.\scripts\demo.ps1 Retrain
+.\scripts\demo.ps1 Stop
+```
+
+`Start` and `Stop` manage only the local API, Prometheus, and Grafana. `Traffic`
+sends normal held-out beats to the local API. `Drift` restarts the local API to
+clear its in-memory score window, then sends a balanced set of 50 normal and 50
+anomalous held-out beats. It never calls Cloud Run. The ECG values and labels
+are not persisted by the helper. The Grafana dashboard remains on port 3000;
+the federated dashboard runs on port 3001 to avoid a port conflict. The UI
+actions run in the current terminal; press Ctrl+C to stop them.
+When the dashboard simulation completes, it logs a demo-only run to the
+`FedHealth-Dashboard-Demo` MLflow experiment. It logs duration and training
+diagnostics, but does not evaluate, register, or promote the model.
+
 ## Send a prediction request
 
 In Swagger UI, open `POST /predict`, select **Try it out**, and provide an
@@ -81,6 +109,39 @@ Invoke-RestMethod -Uri "http://localhost:8000/predict" -Method Post -ContentType
 The response contains a `normal` or `anomalous` prediction, the reconstruction
 error, and the federated threshold. Inputs with other than 200 samples return a
 validation error (HTTP 422).
+
+## Use the local Node.js inference UI
+
+For local development, the UI forwards requests through the local gcloud
+proxy; credentials stay out of browser code. Start the proxy in one PowerShell
+terminal:
+
+```powershell
+gcloud run services proxy fedhealth-ops-api --region us-central1 --port 8081
+```
+
+In another terminal, start the UI:
+
+```powershell
+Set-Location 'S:\FedHealth Ops\inference-ui'
+npm start
+```
+
+Open <http://127.0.0.1:3100>, enter exactly 200 finite numeric values, and
+select **Run inference**. The UI displays the model's prediction,
+reconstruction error, and threshold. **Fill smoke-test input** inserts 200
+zeros for a connectivity check only; it is not a meaningful ECG. Use authorized
+test data. The API does not rescale or normalize the samples.
+
+For the public demo, the API's `/docs` and `/predict` endpoints and the
+separately deployed Node.js UI are accessible without IAM. Anyone can submit
+inference requests, which may incur Cloud Run charges. Do not submit
+identifiable patient data; outputs are not medical diagnoses.
+
+Current live links:
+
+- Inference frontend: <https://fedhealth-inference-ui-ekzussiyaq-uc.a.run.app>
+- Direct API / Swagger: <https://fedhealth-ops-api-ekzussiyaq-uc.a.run.app/docs>
 
 ## Drift-triggered retraining
 

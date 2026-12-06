@@ -29,6 +29,7 @@ REGISTERED_MODEL_NAME = "fedhealth-ecg-anomaly-detector"
 CHAMPION_ALIAS = "champion"
 EVALUATION_DIR = ROOT_DIR / "outputs" / "evaluation"
 SCORE_REFERENCE_PATH = EVALUATION_DIR / "federated_score_reference.json"
+CONTRIBUTIONS_PATH = ROOT_DIR / "outputs" / "federated_client_contributions.json"
 PROMOTION_STATUS_PATH = ROOT_DIR / "outputs" / "deployment" / "promotion.json"
 DATA_DIR = ROOT_DIR / "data"
 MD5_PATTERN = re.compile(r"^\s*-?\s*md5:\s*(\S+)\s*$", re.MULTILINE)
@@ -36,6 +37,7 @@ AGGREGATION_STRATEGY = os.environ.get(
     "AGGREGATION_STRATEGY",
     "FedAvg",
 ).strip()
+RETRAIN_ENABLED = os.environ.get("RETRAIN", "0").strip() == "1"
 POISONED_HOSPITAL_ID = os.environ.get(
     "POISONED_HOSPITAL_ID",
     "",
@@ -76,6 +78,24 @@ RUN_CONFIGS = {
             "epochs": DEFAULT_EPOCHS,
             "learning_rate": DEFAULT_LEARNING_RATE,
             "seed": SEED,
+        },
+    },
+    "Centralized pooled-data": {
+        "run_name": "Centralized-Pooled-Autoencoder",
+        "model_type": (
+            "Centralized convolutional autoencoder trained on pooled "
+            "hospital data for offline comparison"
+        ),
+        "score_name": "reconstruction errors",
+        "checkpoint": ROOT_DIR / "outputs" / "centralized_autoencoder.pth",
+        "confusion_matrix": EVALUATION_DIR / "centralized_confusion_matrix.png",
+        "training_hospitals": ["A", "B", "C"],
+        "hyperparameters": {
+            "batch_size": DEFAULT_BATCH_SIZE,
+            "epochs": DEFAULT_EPOCHS,
+            "learning_rate": DEFAULT_LEARNING_RATE,
+            "seed": SEED,
+            "training_mode": "centralized_offline_comparison",
         },
     },
     "Federated global": {
@@ -248,8 +268,17 @@ def verify_run(
 
 
 def main() -> None:
-    if AGGREGATION_STRATEGY not in {"FedAvg", "TrimmedMean"}:
-        raise ValueError("AGGREGATION_STRATEGY must be FedAvg or TrimmedMean")
+    if AGGREGATION_STRATEGY not in {
+        "FedAvg",
+        "FedProx",
+        "FedAdam",
+        "TrimmedMean",
+        "Krum",
+    }:
+        raise ValueError(
+            "AGGREGATION_STRATEGY must be FedAvg, FedProx, FedAdam, "
+            "TrimmedMean, or Krum"
+        )
     if not 0.0 <= PROMOTION_MIN_ROC_AUC <= 1.0:
         raise ValueError("PROMOTION_MIN_ROC_AUC must be between 0 and 1")
     if POISONED_HOSPITAL_ID not in {"", "A", "B", "C"}:
@@ -299,6 +328,18 @@ def main() -> None:
                 POISONED_HOSPITAL_ID or "none"
             )
             params["promotion_min_roc_auc"] = PROMOTION_MIN_ROC_AUC
+            if AGGREGATION_STRATEGY == "FedProx":
+                params["fedprox_mu"] = float(
+                    os.environ.get("FEDPROX_MU", "0.01")
+                )
+            elif AGGREGATION_STRATEGY == "FedAdam":
+                params["fedadam_server_lr"] = float(
+                    os.environ.get("FEDADAM_SERVER_LR", "0.1")
+                )
+            elif AGGREGATION_STRATEGY == "Krum":
+                params["krum_num_malicious_clients"] = int(
+                    os.environ.get("KRUM_NUM_MALICIOUS_CLIENTS", "0")
+                )
         for hospital in training_hospitals:
             params[f"dataset_version_hospital_{hospital}"] = read_dataset_version(
                 f"hospital_{hospital}"
@@ -312,6 +353,11 @@ def main() -> None:
             expected_artifacts.add(
                 f"evaluation/{score_reference_path.name}"
             )
+            if RETRAIN_ENABLED:
+                contribution_path = require_artifact(CONTRIBUTIONS_PATH)
+                expected_artifacts.add(
+                    f"evaluation/{contribution_path.name}"
+                )
         metrics = {
             mlflow_name: float(row[csv_name])
             for mlflow_name, csv_name in METRIC_COLUMNS.items()
@@ -342,6 +388,11 @@ def main() -> None:
                     str(score_reference_path),
                     artifact_path="evaluation",
                 )
+                if RETRAIN_ENABLED:
+                    mlflow.log_artifact(
+                        str(contribution_path),
+                        artifact_path="evaluation",
+                    )
             logged_runs.append(
                 (
                     config["run_name"],

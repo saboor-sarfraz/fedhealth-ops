@@ -1,0 +1,10 @@
+{
+  "name": "fedhealth-federated-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Node.js dashboard for the three-site Flower simulation",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

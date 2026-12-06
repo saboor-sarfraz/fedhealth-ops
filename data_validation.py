@@ -73,9 +73,21 @@ def _validate_samples(path: Path, name: str, samples: np.ndarray) -> None:
 
 def validate_hospital_file(path: Path) -> tuple[np.ndarray, np.ndarray]:
     """Validate one hospital npz file and return its `(x_train, x_val)` arrays."""
-    arrays = _load_arrays(path, ("x_train", "x_val"))
+    arrays = _load_arrays(path, ("x_train", "x_val", "records"))
     for name, samples in arrays.items():
-        _validate_samples(path, name, samples)
+        if name != "records":
+            _validate_samples(path, name, samples)
+
+    records = arrays["records"]
+    if records.ndim != 1 or records.size == 0:
+        raise DataValidationError(
+            f"{path} array 'records' must be a non-empty one-dimensional list"
+        )
+    record_ids = [str(record).strip() for record in records]
+    if any(not record_id for record_id in record_ids):
+        raise DataValidationError(f"{path} array 'records' contains an empty ID")
+    if len(set(record_ids)) != len(record_ids):
+        raise DataValidationError(f"{path} array 'records' contains duplicate IDs")
     return arrays["x_train"], arrays["x_val"]
 
 
@@ -111,7 +123,10 @@ def check_record_overlap(paths: dict[str, Path]) -> None:
         try:
             with np.load(path, allow_pickle=False) as dataset:
                 if "records" not in dataset.files:
-                    continue
+                    raise DataValidationError(
+                        f"{path} is missing the 'records' array needed to verify "
+                        "the non-IID hospital partition"
+                    )
                 records = dataset["records"].ravel().tolist()
         except (OSError, ValueError, BadZipFile) as error:
             raise DataValidationError(
@@ -145,7 +160,12 @@ def main() -> int:
             failed = True
             print(f"FAIL {label}: {error}")
         else:
-            print(f"PASS {label}: x_train={x_train.shape} x_val={x_val.shape}")
+            with np.load(path, allow_pickle=False) as dataset:
+                record_count = len(dataset["records"])
+            print(
+                f"PASS {label}: x_train={x_train.shape} x_val={x_val.shape} "
+                f"records={record_count}"
+            )
 
     test_path = DATA_DIR / "global_test.npz"
     try:
