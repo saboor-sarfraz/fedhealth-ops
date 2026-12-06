@@ -52,7 +52,7 @@ if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) {
   throw new Error("DASHBOARD_PORT must be an integer between 1024 and 65535");
 }
 
-let state = createInitialState();
+let state = createInitialState("FedAvg", SIMULATION_ROUNDS);
 let activeProcess = null;
 let activeMlflowProcess = null;
 const eventStreams = new Set();
