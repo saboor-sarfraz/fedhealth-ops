@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <title>FedHealth | Federated Simulation</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="FedHealth home">
+          <span class="brand-mark">F</span>
+          <span>FedHealth <span class="brand-light">/ Lab</span></span>
+        </a>
+        <span class="environment-pill"><span class="live-dot"></span> LOCAL SIMULATION</span>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow">FEDERATED ECG ANOMALY DETECTION</p>
+            <h1>Three hospitals.<br><span>One shared model.</span></h1>
+            <p class="hero-description">
+              Watch each simulated hospital train locally and contribute an update
+              to the shared global model.
+            </p>
+          </div>
+          <aside class="privacy-card">
+            <span class="privacy-icon" aria-hidden="true">◎</span>
+            <div>
+              <strong>Data stays on this computer</strong>
+              <p>This demo runs the Flower clients locally. It does not send ECG samples to Google Cloud.</p>
+            </div>
+          </aside>
+        </section>
+
+        <section class="control-panel" aria-labelledby="run-title">
+          <div>
+            <p class="eyebrow">SIMULATION CONTROL</p>
+            <h2 id="run-title">Run a training round</h2>
+            <p class="section-copy">Fast demo mode: 2 rounds and 1 local epoch per hospital per round. Speed is prioritized over model quality.</p>
+          </div>
+          <div class="controls">
+            <label for="strategy">Aggregation strategy</label>
+            <select id="strategy">
+              <option value="FedAvg">FedAvg</option>
+              <option value="FedProx">FedProx</option>
+              <option value="FedAdam">FedAdam</option>
+              <option value="TrimmedMean">Coordinate-wise median</option>
+              <option value="Krum">Krum</option>
+            </select>
+            <button id="start-button" type="button">
+              <span aria-hidden="true">▶</span>
+              Start local simulation
+            </button>
+          </div>
+          <div id="strategy-note" class="strategy-note" role="note"></div>
+          <div id="error-message" class="error-message" role="alert" hidden></div>
+        </section>
+
+        <section class="overview-grid" aria-label="Simulation overview">
+          <article class="overview-card">
+            <span class="card-label">RUN STATUS</span>
+            <strong id="run-status">Ready</strong>
+            <span id="run-detail" class="card-detail">Waiting to start</span>
+          </article>
+          <article class="overview-card">
+            <span class="card-label">FEDERATED ROUND</span>
+            <strong id="round-progress">0 <small>/ 5</small></strong>
+            <span class="card-detail">Updates collected by coordinator</span>
+          </article>
+          <article class="overview-card">
+            <span class="card-label">AGGREGATION</span>
+            <strong id="active-strategy">FedAvg</strong>
+            <span class="card-detail">Strategy selected for this run</span>
+          </article>
+          <article class="overview-card">
+            <span class="card-label">GLOBAL MODEL</span>
+            <strong id="model-status">Not generated</strong>
+            <span id="model-detail" class="card-detail">No model promoted or deployed</span>
+          </article>
+        </section>
+
+        <section class="sites-section" aria-labelledby="sites-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">LOCAL TRAINING</p>
+              <h2 id="sites-title">Hospital clients</h2>
+            </div>
+            <span class="section-caption">Each site trains against its own local partition</span>
+          </div>
+          <div class="hospital-grid">
+            <article class="hospital-card" data-hospital="A">
+              <div class="hospital-head">
+                <div class="hospital-symbol">A</div>
+                <div><h3>Hospital A</h3><span class="site-caption">Simulated client</span></div>
+                <span class="status-chip" data-status>Ready</span>
+              </div>
+              <div class="hospital-metrics">
+                <div><span>Training samples</span><strong data-samples>—</strong></div>
+                <div><span>Local validation loss</span><strong data-loss>—</strong></div>
+                <div><span>Update L2 norm</span><strong data-norm>—</strong></div>
+                <div><span>Outlier review</span><strong data-outlier>—</strong></div>
+              </div>
+            </article>
+            <article class="hospital-card" data-hospital="B">
+              <div class="hospital-head">
+                <div class="hospital-symbol">B</div>
+                <div><h3>Hospital B</h3><span class="site-caption">Simulated client</span></div>
+                <span class="status-chip" data-status>Ready</span>
+              </div>
+              <div class="hospital-metrics">
+                <div><span>Training samples</span><strong data-samples>—</strong></div>
+                <div><span>Local validation loss</span><strong data-loss>—</strong></div>
+                <div><span>Update L2 norm</span><strong data-norm>—</strong></div>
+                <div><span>Outlier review</span><strong data-outlier>—</strong></div>
+              </div>
+            </article>
+            <article class="hospital-card" data-hospital="C">
+              <div class="hospital-head">
+                <div class="hospital-symbol">C</div>
+                <div><h3>Hospital C</h3><span class="site-caption">Simulated client</span></div>
+                <span class="status-chip" data-status>Ready</span>
+              </div>
+              <div class="hospital-metrics">
+                <div><span>Training samples</span><strong data-samples>—</strong></div>
+                <div><span>Local validation loss</span><strong data-loss>—</strong></div>
+                <div><span>Update L2 norm</span><strong data-norm>—</strong></div>
+                <div><span>Outlier review</span><strong data-outlier>—</strong></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="activity-section" aria-labelledby="activity-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">COORDINATOR ACTIVITY</p>
+              <h2 id="activity-title">Training event log</h2>
+            </div>
+            <span id="log-count" class="section-caption">No events yet</span>
+          </div>
+          <div id="event-log" class="event-log" aria-live="polite">
+            <p class="empty-state">Start a simulation to stream client and coordinator events.</p>
+          </div>
+        </section>
+
+        <p class="demo-notice">
+          Demo only: this dashboard represents three clients on one machine.
+          It does not authenticate separate hospitals, evaluate model quality,
+          promote a model, or deploy the generated checkpoint.
+        </p>
+      </main>
+      <footer>
+        <span>FedHealth Ops</span>
+        <span>Local Flower simulation · Node.js dashboard</span>
+      </footer>
+    </div>
+  </body>
+</html>

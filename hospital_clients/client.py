@@ -58,6 +58,7 @@ class HospitalClient(NumPyClient):
                 config.get("learning_rate", DEFAULT_LEARNING_RATE)
             ),
             device=self.device,
+            proximal_mu=float(config.get("fedprox_mu", 0.0)),
         )
 
         print(

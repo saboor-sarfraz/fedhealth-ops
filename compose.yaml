@@ -10,6 +10,9 @@ services:
       AGGREGATION_STRATEGY:
       POISONED_HOSPITAL_ID:
       POISON_STRENGTH:
+      FEDPROX_MU:
+      FEDADAM_SERVER_LR:
+      KRUM_NUM_MALICIOUS_CLIENTS:
     volumes:
       - type: bind
         source: ./outputs
@@ -167,6 +170,9 @@ services:
       AGGREGATION_STRATEGY:
       POISONED_HOSPITAL_ID:
       POISON_STRENGTH:
+      FEDPROX_MU:
+      FEDADAM_SERVER_LR:
+      KRUM_NUM_MALICIOUS_CLIENTS:
       PROMOTION_MIN_ROC_AUC:
       # The bind-mounted project is owned by the host user, not container root.
       GIT_CONFIG_COUNT: "1"

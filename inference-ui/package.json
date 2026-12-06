@@ -1,0 +1,10 @@
+{
+  "name": "fedhealth-inference-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Node.js UI for the private FedHealth inference API",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

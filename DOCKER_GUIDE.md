@@ -2,14 +2,18 @@
 
 ## Architecture
 
-Docker Compose builds one shared image and runs four services on the private
-`fedhealth-net` bridge network:
+Docker Compose builds one shared image for the inference API, federated
+training clients/server, Prometheus, and Grafana. Services communicate over the
+private `fedhealth-net` bridge network:
 
 - `flower-server` initializes the model, waits for all three clients, runs
-  five FedAvg rounds, and saves the final state dict.
+  five rounds of the configured aggregation strategy, and saves the final
+  state dict plus a per-client contribution report.
 - `hospital-a`, `hospital-b`, and `hospital-c` each load only their own normal
   training and validation data, train locally, and send model parameters and
   training metrics to Flower. Raw ECG samples are not sent to the server.
+- `api` serves the promoted global model. Prometheus scrapes its aggregate
+  metrics, and Grafana displays the provisioned dashboard.
 
 The server has a TCP healthcheck. Compose waits for it to pass before starting
 the clients. The Flower client also keeps retrying its connection if the server
@@ -60,11 +64,12 @@ successfully aggregate.
 ## Reproduce, promote, and deploy
 
 `reproduce.sh` pulls the DVC data and checkpoints, validates the data, fits
-the Isolation Forest baseline, evaluates all three models, logs them to
-MLflow, applies a promotion gate, and materializes the approved federated
-checkpoint for the API. By default it evaluates the DVC-tracked autoencoder
-checkpoints. Set `RETRAIN=1` to also retrain the local-only and federated
-autoencoders (seeded, about 50 minutes on CPU).
+the Isolation Forest baseline, trains the centralized comparison when its
+checkpoint is absent, evaluates all four models, and logs them to MLflow.
+It then applies the federated promotion gate and materializes an approved
+federated checkpoint for the API. By default, local-only and federated models
+use DVC-tracked checkpoints. Set `RETRAIN=1` to retrain the local, centralized,
+and federated autoencoders; full CPU training takes tens of minutes.
 
 Credentials: put your DagsHub token in an untracked `.env` file in the project
 root (`reproduce.sh` loads it), or export it as both variables (see
@@ -80,12 +85,22 @@ On Windows, run `.\deploy.ps1` to execute the pipeline and restart the API
 only when the federated candidate passes the promotion gate.
 
 The gate requires ROC-AUC at or above `PROMOTION_MIN_ROC_AUC` (default `0.75`)
-and improvement over the existing federated champion. The strategy supports
-`AGGREGATION_STRATEGY=FedAvg` or `TrimmedMean`. To simulate a poisoned client
+and improvement over the existing federated champion. `AGGREGATION_STRATEGY`
+supports `FedAvg`, `FedProx`, `FedAdam`, `TrimmedMean`, or `Krum`. FedProx uses
+`FEDPROX_MU` (default `0.01`), FedAdam uses `FEDADAM_SERVER_LR` (default
+`0.1`), and Krum's `KRUM_NUM_MALICIOUS_CLIENTS` defaults to `0`. Three clients
+cannot support Krum's one-malicious-client guarantee; prefer `TrimmedMean` for
+the one-extreme-update poisoned-client demo. To simulate a poisoned client
 update, set `POISONED_HOSPITAL_ID=A`, `B`, or `C` and optionally
 `POISON_STRENGTH` (default `10`). With three clients, `TrimmedMean` uses the
 coordinate-wise median, which tolerates one extreme update per coordinate.
-The selected strategy and poisoned client are recorded in MLflow.
+The selected strategy and poisoned client are recorded in MLflow. Federated
+rounds also record update norms, robust deviation scores, suspected outliers,
+per-hospital validation losses, and the selected Krum client.
+
+The centralized comparison intentionally pools hospital files in the
+one-shot pipeline. It is an offline benchmark only and is not part of the
+federated client/server training path.
 
 Without Docker (Python environment from `requirements.txt` active):
 

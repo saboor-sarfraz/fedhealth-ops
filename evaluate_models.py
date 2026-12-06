@@ -1,5 +1,4 @@
-"""Compare the Isolation Forest baseline with the local and federated ECG
-autoencoders on the held-out test set."""
+"""Compare classical, local, centralized, and federated models on held-out data."""
 
 import csv
 import json
@@ -41,13 +40,16 @@ SCORE_REFERENCE_PATH = OUTPUT_DIR / "federated_score_reference.json"
 THRESHOLD_PERCENTILE = 95
 BASELINE_LABEL = "Isolation Forest baseline (Hospital A)"
 LOCAL_LABEL = "Local-only (Hospital A)"
+CENTRALIZED_LABEL = "Centralized pooled-data"
 FEDERATED_LABEL = "Federated global"
 BASELINE_MODEL_PATH = ROOT_DIR / "outputs" / "hospital_a_isolation_forest.joblib"
 LOCAL_CHECKPOINT_PATH = ROOT_DIR / "outputs" / "hospital_a_autoencoder.pth"
+CENTRALIZED_CHECKPOINT_PATH = ROOT_DIR / "outputs" / "centralized_autoencoder.pth"
 FEDERATED_CHECKPOINT_PATH = ROOT_DIR / "outputs" / "federated_global_autoencoder.pth"
 CONFUSION_MATRIX_FILENAMES = {
     BASELINE_LABEL: "baseline_confusion_matrix.png",
     LOCAL_LABEL: "local_confusion_matrix.png",
+    CENTRALIZED_LABEL: "centralized_confusion_matrix.png",
     FEDERATED_LABEL: "federated_confusion_matrix.png",
 }
 
@@ -82,6 +84,7 @@ def build_score_functions(device: torch.device) -> dict[str, ScoreFunction]:
     """Load every model and return its scoring function in reporting order."""
     baseline = load_baseline(BASELINE_MODEL_PATH)
     local_model = load_model(LOCAL_CHECKPOINT_PATH, device)
+    centralized_model = load_model(CENTRALIZED_CHECKPOINT_PATH, device)
     federated_model = load_model(FEDERATED_CHECKPOINT_PATH, device)
 
     def autoencoder_scores(model: ECGAutoencoder) -> ScoreFunction:
@@ -101,6 +104,7 @@ def build_score_functions(device: torch.device) -> dict[str, ScoreFunction]:
     return {
         BASELINE_LABEL: baseline_scores,
         LOCAL_LABEL: autoencoder_scores(local_model),
+        CENTRALIZED_LABEL: autoencoder_scores(centralized_model),
         FEDERATED_LABEL: autoencoder_scores(federated_model),
     }
 

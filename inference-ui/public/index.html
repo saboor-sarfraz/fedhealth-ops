@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f8f7">
+    <meta name="description" content="FedHealth ECG anomaly inference demo">
+    <title>FedHealth | ECG Inference</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="ambient-grid" aria-hidden="true"></div>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="FedHealth inference home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" focusable="false">
+              <path d="M5 21h7l4-9 6 18 5-12 3 3h5"></path>
+            </svg>
+          </span>
+          <span class="brand-name">FedHealth <span class="brand-light">/ ECG inference</span></span>
+        </a>
+        <div id="api-status" class="api-status" data-state="checking" role="status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="api-status-text">Connecting to model</span>
+        </div>
+      </header>
+
+      <section class="intro">
+        <div class="intro-copy-block">
+          <p class="eyebrow"><span class="eyebrow-pulse" aria-hidden="true"></span> ECG ANOMALY SCREENING · LIVE INFERENCE</p>
+          <h1>Every beat<br>has a <span>signal.</span></h1>
+          <p class="intro-copy">
+            Explore the federated ECG model. Submit a 200-point beat to see its
+            reconstruction error and how it compares with the calibrated threshold.
+          </p>
+          <div class="model-facts" aria-label="Model details">
+            <span><b>200</b> samples per beat</span>
+            <span class="fact-divider" aria-hidden="true"></span>
+            <span><b>1D</b> convolutional autoencoder</span>
+          </div>
+        </div>
+        <div class="signal-card" aria-label="Illustrative ECG waveform">
+          <div class="signal-card-top">
+            <span class="signal-label"><span class="signal-live-dot"></span> ECG TRACE</span>
+            <span class="signal-caption">ILLUSTRATIVE</span>
+          </div>
+          <div class="signal-plot">
+            <svg viewBox="0 0 540 190" role="img" aria-label="Decorative ECG waveform">
+              <defs>
+                <linearGradient id="trace-glow" x1="0" x2="1">
+                  <stop offset="0" stop-color="#57d8c0" stop-opacity=".35"></stop>
+                  <stop offset=".5" stop-color="#8cf0d8"></stop>
+                  <stop offset="1" stop-color="#ff857b" stop-opacity=".8"></stop>
+                </linearGradient>
+              </defs>
+              <path class="trace-shadow" d="M0 104H67l14 0 10-3 10 4 12-1h18l10-9 9 18 11-9h24l10-2 9 3 9 0 8 30 14-83 17 95 14-42 14-13 13 1h22l14 0 10-3 10 4 12-1h18l10-9 9 18 11-9h24l10-2 9 3 9 0 8 30 14-83 17 95 14-42 14-13 13 1h31"></path>
+              <path class="trace-line" d="M0 104H67l14 0 10-3 10 4 12-1h18l10-9 9 18 11-9h24l10-2 9 3 9 0 8 30 14-83 17 95 14-42 14-13 13 1h22l14 0 10-3 10 4 12-1h18l10-9 9 18 11-9h24l10-2 9 3 9 0 8 30 14-83 17 95 14-42 14-13 13 1h31"></path>
+            </svg>
+            <span class="plot-axis plot-axis-top">AMPLITUDE</span>
+            <span class="plot-axis plot-axis-bottom">TIME →</span>
+          </div>
+          <div class="signal-card-bottom">
+            <span><i class="legend-line"></i> Signal pattern</span>
+            <span>Visual motif only · not submitted data</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="privacy-note">
+        <span class="privacy-icon" aria-hidden="true">!</span>
+        <div>
+          <strong>Demo safety &amp; privacy</strong>
+          <p>
+            On the public demo, anyone with the link can submit samples and
+            requests may incur cloud charges. Do not submit identifiable patient
+            ECG data. Results are not a clinical diagnosis.
+          </p>
+        </div>
+      </aside>
+
+      <section class="workbench" aria-label="ECG model inference">
+        <div class="workbench-heading">
+          <div>
+            <p class="eyebrow">INFERENCE WORKSPACE</p>
+            <h2>Analyze a heartbeat</h2>
+          </div>
+          <span class="workspace-step"><span>01</span> / 01</span>
+        </div>
+        <div class="workbench-grid">
+          <form id="prediction-form" class="input-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="panel-kicker">SIGNAL INPUT</p>
+                <h3>ECG beat samples</h3>
+              </div>
+              <span class="sample-requirement">200 points</span>
+            </div>
+            <label for="samples">Paste comma- or line-separated numeric values</label>
+            <textarea
+              id="samples"
+              name="samples"
+              rows="10"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="Example:&#10;0.12, 0.18, 0.31, ...&#10;Enter exactly 200 finite numbers."
+              aria-describedby="sample-help sample-count"
+            ></textarea>
+            <div class="input-meta">
+              <span id="sample-help">Use the same preprocessing as the training data.</span>
+              <span id="sample-count" class="sample-count">0 / 200</span>
+            </div>
+            <div class="button-row">
+              <button id="smoke-test-button" class="button button-secondary" type="button">
+                <span aria-hidden="true">↻</span> Fill smoke test
+              </button>
+              <button id="predict-button" class="button button-primary" type="submit">
+                <span id="predict-label">Run inference</span>
+                <span class="button-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
+            <p class="smoke-note">
+              The zero-value smoke test checks connectivity only; it is not a
+              meaningful ECG signal.
+            </p>
+            <p id="form-error" class="form-error" role="alert" hidden></p>
+          </form>
+
+          <section id="result-panel" class="result-panel" aria-live="polite">
+            <div class="panel-heading">
+              <div>
+                <p class="panel-kicker">MODEL OUTPUT</p>
+                <h3>Beat assessment</h3>
+              </div>
+              <span id="result-badge" class="result-badge" hidden></span>
+            </div>
+            <div id="result-empty" class="result-empty">
+              <div class="result-icon" aria-hidden="true">
+                <svg viewBox="0 0 64 64" focusable="false">
+                  <path d="M5 33h14l7-15 11 31 8-20 5 7h9"></path>
+                </svg>
+              </div>
+              <p>Awaiting signal analysis</p>
+              <span>Submit a beat to compare reconstruction error with the model threshold.</span>
+            </div>
+            <div id="result-content" hidden>
+              <p class="result-overline">CLASSIFICATION</p>
+              <p id="prediction-value" class="prediction-value"></p>
+              <p class="result-caption">Based on the calibrated reconstruction-error threshold</p>
+              <dl class="result-metrics">
+                <div>
+                  <dt><span class="metric-marker"></span> Reconstruction error</dt>
+                  <dd id="reconstruction-error">—</dd>
+                </div>
+                <div>
+                  <dt><span class="metric-marker metric-marker-threshold"></span> Decision threshold</dt>
+                  <dd id="threshold">—</dd>
+                </div>
+              </dl>
+              <p class="decision-rule">
+                <span aria-hidden="true">i</span>
+                Error above threshold → anomalous; otherwise → normal.
+              </p>
+            </div>
+            <p class="medical-disclaimer">Demo output only · not a clinical diagnosis</p>
+          </section>
+        </div>
+      </section>
+
+      <footer>
+        <span>FedHealth Ops <i>·</i> Federated ECG research demo</span>
+        <span>Model inference <b>200-sample input</b></span>
+      </footer>
+    </main>
+  </body>
+</html>
